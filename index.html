@@ -93,6 +93,7 @@
   #chev{display:inline-block;transition:transform .18s;margin-left:2px}
   body.hidenotes #chev{transform:rotate(-180deg)}
   body.hidenotes #hint{display:none}
+  #lesson:empty{display:none}
   .notes{display:flex;flex-direction:column;align-items:flex-start;gap:9px;min-width:0}
   .rightcol{display:flex;flex-direction:column;align-items:flex-end;gap:10px}
   #touchbar{display:none;gap:7px;flex-wrap:wrap;justify-content:flex-end;pointer-events:auto}
@@ -116,6 +117,7 @@
   </div>
   <div class="foot">
     <div class="notes">
+      <div id="lesson"></div>
       <div id="hint"></div>
       <button class="tbtn ghost" data-act="hints">Controls <span id="chev">&#9662;</span></button>
     </div>
@@ -315,18 +317,22 @@ function buildMap(specs){
 const MISSIONS = [
   { name:'First Light', goal:'Take both dormant stars', win:'conquer',
     tip:'<b>Left-click</b> a star you own to pick it, then <b>right-click</b> where to send its garrison.',
+    tipTouch:'<b>Tap</b> a star you own to pick it, then <b>tap</b> where to send its garrison.',
     foes:[], map:()=>[ S(750,780,2,0,12), S(520,470,1,-1,4), S(980,470,1,-1,4) ] },
 
   { name:'Gathering', goal:'Take the great star', win:'conquer',
     tip:'Picks <b>stack</b>. Neither of your stars can hold enough alone &mdash; click both, then send.',
+    tipTouch:'Picks <b>stack</b>. Neither of your stars can hold enough alone &mdash; tap both, then tap the target.',
     foes:[], map:()=>[ S(480,790,1,0,10), S(1020,790,1,0,10), S(750,420,3,-1,16) ] },
 
   { name:'Deeper Wells', goal:'Take every star', win:'conquer',
     tip:'<b>Double-click</b> a star to open its upgrade paths. A level 1 star can never hold enough to crack the great one &mdash; grow first.',
+    tipTouch:'<b>Press and hold</b> a star to open its upgrade paths. A level 1 star can never hold enough to crack the great one &mdash; grow first.',
     foes:[], map:()=>[ S(750,830,1,0,8), S(430,640,1,-1,3), S(1070,640,1,-1,3), S(750,400,3,-1,22) ] },
 
   { name:'The Cost of Growth', goal:'Drive off Amber', win:'eliminate',
-    tip:'A job devours the garrison while it runs, leaving the star bare. <b>Right-click</b> a working star with nothing picked to abandon it and take 80% back.',
+    tip:'A job devours the garrison while it runs, leaving the star bare. <b>Double-click</b> a working star to abandon it and take 80% back.',
+    tipTouch:'A job devours the garrison while it runs, leaving the star bare. <b>Press and hold</b> a working star to abandon it and take 80% back.',
     foes:[{p:1,diff:0.10}],
     map:()=>[ S(330,500,2,0,14), S(1170,500,2,1,14), S(750,280,2,-1,8), S(750,720,2,-1,8), S(600,500,1,-1,4), S(900,500,1,-1,4) ] },
 
@@ -808,6 +814,13 @@ function climbHit(n, x, y){
 }
 let climbToggle=false;
 const wantsClimb = () => shiftHeld || climbToggle;
+// A star already working shows one chip instead of three. Touch has no right button,
+// so without this there would be no way at all to back out of a job on a phone.
+const abandonSlot = n => menuSlots(n)[1];
+function abandonHit(n, x, y){
+  const s=abandonSlot(n), dx=s.x-x, dy=s.y-y;
+  return dx*dx+dy*dy < (MENU_CHIP+16)*(MENU_CHIP+16);
+}
 
 /* ============================ draw ============================ */
 function draw(){
@@ -945,7 +958,26 @@ function draw(){
   }
 
   // the upgrade menu sits above everything
-  if(menu>=0 && nodes[menu] && nodes[menu].owner===0){
+  if(menu>=0 && nodes[menu] && nodes[menu].owner===0 && nodes[menu].job){
+    const n=nodes[menu], c=colOf(0), s=abandonSlot(n);
+    const hot=abandonHit(n, mouse.x, mouse.y);
+    ctx.strokeStyle=css(c,0.22); ctx.lineWidth=1; ctx.setLineDash([2,4]);
+    ctx.beginPath(); ctx.moveTo(n.x,n.y); ctx.lineTo(s.x,s.y); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(s.x,s.y,MENU_CHIP+9,0,6.2832);
+    ctx.fillStyle = hot ? css(c,0.20) : 'rgba(4,6,11,0.9)'; ctx.fill();
+    ctx.strokeStyle=css(c, hot?0.95:0.55); ctx.lineWidth=hot?2:1.3; ctx.stroke();
+    ctx.font='500 9px "IBM Plex Sans", system-ui, sans-serif';
+    ctx.textAlign='center'; ctx.fillStyle=css(c, hot?1:0.8);
+    ctx.fillText('ABANDON', s.x, s.y-1);
+    ctx.font='500 10px "IBM Plex Mono", ui-monospace, monospace';
+    ctx.fillStyle=css(c,0.6);
+    ctx.fillText('+'+Math.floor(n.jobProg*UPREFUND), s.x, s.y+11);
+    ctx.font='500 9px "IBM Plex Sans", system-ui, sans-serif';
+    ctx.fillStyle=css(c,0.42);
+    ctx.fillText(n.jobProg+' / '+n.jobCost+' SPENT', n.x, n.y-outerR(n)-96);
+  }
+  else if(menu>=0 && nodes[menu] && nodes[menu].owner===0){
     const n=nodes[menu], c=colOf(0);
     const hoverDoc = menuHit(n, mouse.x, mouse.y);
     ctx.strokeStyle=css(c,0.22); ctx.lineWidth=1; ctx.setLineDash([2,4]);
@@ -1009,6 +1041,7 @@ function draw(){
 const stats=document.getElementById('stats');
 const hint=document.getElementById('hint');
 const brief=document.getElementById('brief');
+const lessonEl=document.getElementById('lesson');
 const menuEl=document.getElementById('menuscreen');
 const ov=document.getElementById('over'), overt=document.getElementById('overt');
 const oversub=document.getElementById('oversub');
@@ -1104,6 +1137,10 @@ window.addEventListener('mouseup', e=>{
   const p=toWorld(e);
   if(menu>=0 && nodes[menu] && nodes[menu].owner===0 && !drag.moved){
     const mn=nodes[menu];
+    if(mn.job){                                // a working star offers only one thing
+      if(abandonHit(mn, p.x, p.y)) cancelJob(mn);
+      menu=-1; return;
+    }
     if(mn.level<3 && climbHit(mn, p.x, p.y)){ climbToggle=!climbToggle; return; }
     const pick=menuHit(mn, p.x, p.y);
     if(pick>=0){ startJob(mn, pick, e.shiftKey||climbToggle); menu=-1; climbToggle=false; return; }
@@ -1243,6 +1280,10 @@ uic.addEventListener('touchend', e=>{
 
   if(menu>=0 && nodes[menu] && nodes[menu].owner===0){
     const mn=nodes[menu];
+    if(mn.job){
+      if(abandonHit(mn,p.x,p.y)) cancelJob(mn);
+      menu=-1; return;
+    }
     if(mn.level<3 && climbHit(mn,p.x,p.y)){ climbToggle=!climbToggle; return; }
     const pick=menuHit(mn,p.x,p.y);
     if(pick>=0){ startJob(mn, pick, climbToggle); }
@@ -1328,16 +1369,17 @@ const TOUCH_CONTROLS='<b>Tap</b> your stars to pick them (picks stack), then <b>
   '<b>Press and hold</b> a star for its upgrade paths &mdash; the same shape climbs a level, a different shape '+
   'retools cheaply, and <b>+ LEVEL</b> does both at a premium<br>'+
   '<b>Pinch</b> to zoom in, drag two fingers to pan';
-let curTip='';
 function setNotes(on){
   hintOn=on;
   document.body.classList.toggle('hidenotes', !on);
   hint.style.opacity='';
 }
 function refreshHint(){
-  hint.innerHTML=(curTip?'<span class="lesson">'+curTip+'</span>':'')+
-                 (touchMode?TOUCH_CONTROLS:CONTROLS)+
-                 (mission<0 && !touchMode ? ' &middot; <kbd>D</kbd> opponents' : '');
+  const m = mission>=0 ? MISSIONS[mission] : null;
+  const tip = m ? ((touchMode && m.tipTouch) ? m.tipTouch : m.tip) : '';
+  lessonEl.innerHTML = tip ? '<span class="lesson">'+tip+'</span>' : '';
+  hint.innerHTML = (touchMode?TOUCH_CONTROLS:CONTROLS)+
+                   (mission<0 && !touchMode ? ' &middot; <kbd>D</kbd> opponents' : '');
 }
 
 function beginGame(specs, foes){
@@ -1348,7 +1390,7 @@ function beginGame(specs, foes){
   ov.style.display='none';
   menuEl.style.display='none';
   scene='play';
-  setNotes(true); resetCam();
+  setNotes(false); resetCam();
   updateHUD();
 }
 function startMission(i){
@@ -1356,12 +1398,12 @@ function startMission(i){
   const m=MISSIONS[i];
   objective=m.win; surviveFor=m.seconds||0;
   beginGame(m.map(), m.foes);
-  curTip=m.tip||''; refreshHint();
+  refreshHint();
 }
 function startSkirmish(){
   mission=-1; objective='eliminate'; surviveFor=0;
   beginGame(symMap(3), [{p:1,diff:DIFFS[diffIdx].v},{p:2,diff:DIFFS[diffIdx].v}]);
-  curTip=''; refreshHint();
+  refreshHint();
 }
 function showMenu(){
   scene='menu'; over=false; paused=false; menu=-1; sel=[];
